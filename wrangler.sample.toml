@@ -1,0 +1,20 @@
+# 처음 한 번 이 파일을 wrangler.toml로 복사해 씁니다. wrangler.toml은 개인 설정이라 커밋하지 않습니다.
+
+name = "auto-checkin"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# 실행 시각은 UTC 기준이다. 한국 시간(KST) = UTC + 9시간.
+#   "0 17 * * *"  → 매일 KST 02:00 출석
+#   "30 17 * * *" → 매일 KST 02:30 재시도 (이미 출석한 게임은 그대로 둔다)
+# 시각을 바꾸면 아래 RETRY_CRON도 두 번째 값과 같게 둔다.
+[triggers]
+crons = ["0 17 * * *", "30 17 * * *"]
+
+# 재시도 실행은 새로 출석했거나 실패한 게임이 있을 때만 알린다.
+[vars]
+RETRY_CRON = "30 17 * * *"
+
+[observability]
+enabled = true

@@ -1,0 +1,16 @@
+{
+  "name": "auto-checkin",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "SKPORT 게임 일일 웹 출석 (Cloudflare Workers)",
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.166.0"
+  }
+}

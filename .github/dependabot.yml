@@ -1,0 +1,27 @@
+# 프로젝트에 복사해 쓰는 Dependabot 설정.
+# 복사 후 다음만 고친다.
+#   1. 실제로 사용하는 의존성이 있는 생태계 또는 업데이트할 외부 Action만 남긴다.
+#      npm = 의존성이 선언된 package.json, uv = pyproject.toml + uv.lock, pip = requirements.txt,
+#      github-actions = 업데이트할 외부 action을 사용하는 .github/workflows/.
+#   2. 정기 업데이트를 develop에서 검증하는 프로젝트는 `target-branch: develop`을 추가한다.
+#      보안 PR은 기본 브랜치로 오며 이 항목의 제목 접두사가 적용되지 않는다.
+#      유지관리자가 검토할 때 제목을 공통 형식에 맞추고 병합한 보안 변경을 develop에도 반영한다.
+#   3. 매니페스트가 루트가 아니면 directory를 그 폴더로 바꾼다.
+# 규칙: 매주 월요일 07:00(KST), minor·patch는 한 PR로 묶고 major는 개별 PR, 동시 PR은 GitHub 기본값을 쓴다.
+# 제목 접두사는 build(의존성)·ci(Actions)로 커밋 규칙에 맞춘다.
+# 이유가 있는 예외(런타임 고정 등)만 `ignore`로 추가하고 이유를 주석으로 적는다.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Asia/Seoul
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
