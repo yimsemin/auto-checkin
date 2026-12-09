@@ -7,8 +7,9 @@ import { fakeFetch, WEBHOOK } from "../dev/fake-fetch.js";
 const FIRST = "0 17 * * *";
 const RETRY = "30 17 * * *";
 const ENV = {
-  GAMES: "endfield,arknights",
+  GAMES: "endfield,genshin,petit",
   ACCOUNT_TOKEN: "endfield-secret",
+  HOYOLAB_COOKIE: "hoyolab-secret",
   DISCORD_WEBHOOK: WEBHOOK,
   RUN_KEY: "k",
 };
@@ -41,7 +42,7 @@ test("예약 시각은 KST 02:00과 02:30이다", () => {
 test("모두 되면 알림을 한 번 보내고, 재시도는 조용히 끝난다", async (ctx) => {
   const { reports } = setup(ctx);
   await runScheduled(FIRST);
-  assert.equal(reports()[0].description.match(/출석 완료/g).length, 2);
+  assert.equal(reports()[0].description.match(/출석 완료/g).length, 3);
 
   await runScheduled(RETRY);
   assert.equal(reports().length, 1);
@@ -56,13 +57,14 @@ test("시각을 바꾸면 설정한 재시도 시각을 따른다", async (ctx) 
 });
 
 test("한 게임이 실패해도 나머지는 출석하고, 못 한 것을 한 알림에 모은다", async (ctx) => {
-  const { reports } = setup(ctx, { MOCK_ENDFIELD: "unverified" });
+  const { reports } = setup(ctx, { MOCK_ENDFIELD: "expired", MOCK_GENSHIN: "already" });
   await runScheduled(FIRST);
 
   const [report] = reports();
   const [done, rest] = report.description.split("이번에 출석하지 않은 항목");
-  assert.match(done, /명일방주\*\* 출석 완료/);
+  assert.match(done, /쁘띠플래닛\*\* 출석 완료/);
   assert.match(rest, /엔드필드\*\* 실패/);
+  assert.match(rest, /원신\*\* 오늘은 이미 출석했습니다/);
 
   await runScheduled(RETRY); // 실패가 남아 있으면 재시도 결과도 알린다.
   assert.equal(reports().length, 2);
@@ -86,12 +88,13 @@ test("서버가 여러 곳이면 캐릭터마다 출석하고, 하나가 실패�
   assert.doesNotMatch(`${description}\n${logs.join("\n")}`, /90000000/);
 });
 
-test("고른 게임의 토큰이 없으면 요청하지 않고 할 일을 알린다", async (ctx) => {
+test("고른 게임의 토큰·쿠키가 없으면 요청하지 않고 할 일을 알린다", async (ctx) => {
   const { requests, reports } = setup(ctx);
-  await runScheduled(FIRST, { ...ENV, ACCOUNT_TOKEN: undefined });
+  await runScheduled(FIRST, { ...ENV, ACCOUNT_TOKEN: undefined, HOYOLAB_COOKIE: undefined });
 
   assert.ok(requests.every((r) => r.url === WEBHOOK));
   assert.match(reports()[0].description, /ACCOUNT_TOKEN 시크릿이 비어 있습니다\n→ README의 'SKPORT 토큰 넣기'/);
+  assert.match(reports()[0].description, /HOYOLAB_COOKIE 시크릿이 비어 있습니다\n→ README의 'HoYoLAB 쿠키 넣기'/);
 });
 
 test("게임을 고르지 않으면 아무 게임도 요청하지 않고 알린다", async (ctx) => {
@@ -110,25 +113,50 @@ test("수동 실행은 열쇠가 맞을 때만 고른 게임을 처리하고 결
   assert.equal(requests.length, 0);
 
   const text = await (await run("k")).text();
-  assert.equal(text.match(/출석 완료/g).length, 2);
+  assert.equal(text.match(/출석 완료/g).length, 3);
   assert.equal(reports().length, 1);
+});
+
+test("HoYoLAB의 인증 만료·추가 인증은 한 실행에서 다시 시도하지 않고, 쿠키는 남지 않는다", async (ctx) => {
+  const { requests, logs, reports } = setup(ctx, { MOCK_GENSHIN: "expired", MOCK_PETIT: "captcha" });
+  await runScheduled(FIRST);
+
+  const hoyolab = requests.filter((r) => r.url.includes("hoyolab.com"));
+  // 원신: 상태 조회 1번. 쁘띠플래닛: 상태 조회 1번 + 출석 요청 1번.
+  assert.equal(hoyolab.length, 3);
+  assert.ok(hoyolab.every((r) => r.init.redirect === "manual"));
+  assert.doesNotMatch(logs.join("\n") + reports()[0].description, /hoyolab-secret/);
+});
+
+test("HoYoLAB의 예상 밖 오류 메시지는 로그와 알림에 남기지 않는다", async (ctx) => {
+  const { logs, reports } = setup(ctx);
+  const send = globalThis.fetch;
+  ctx.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.includes("hoyolab.com")) throw new TypeError("invalid header: hoyolab-secret");
+    return send(url, init);
+  });
+  await runScheduled(FIRST);
+
+  assert.doesNotMatch(logs.join("\n") + reports()[0].description, /hoyolab-secret/);
 });
 
 test("GAMES로 고른 게임만 출석하고, SKPORT 로그인은 한 번만 한다", async (ctx) => {
   const { requests, reports } = setup(ctx);
-  await runScheduled(FIRST, { ...ENV, GAMES: "endfield, Arknights" });
+  await runScheduled(FIRST, { ...ENV, GAMES: "endfield, Arknights,starrail,zzz,honkai3rd" });
 
   const { description } = reports()[0];
-  assert.equal(description.match(/출석 완료/g).length, 2);
+  assert.equal(description.match(/출석 완료/g).length, 5);
+  assert.doesNotMatch(description, /원신|쁘띠플래닛/);
   assert.equal(requests.filter((r) => r.url.endsWith("/grant")).length, 1);
 });
 
-test("모르는 게임 이름은 실패로 알리고, 나머지는 출석한다", async (ctx) => {
-  const { reports } = setup(ctx);
-  await runScheduled(FIRST, { ...ENV, GAMES: "arknights,arknigts" });
+test("GAMES에 SKPORT 게임이 없으면 토큰 없이 동작하고, 모르는 이름은 실패로 알린다", async (ctx) => {
+  const { requests, reports } = setup(ctx);
+  await runScheduled(FIRST, { ...ENV, ACCOUNT_TOKEN: undefined, GAMES: "genshin,starail" });
 
-  assert.match(reports()[0].description, /명일방주\*\* 출석 완료/);
-  assert.match(reports()[0].description, /모르는 게임 이름입니다 \(arknigts\)/);
+  assert.ok(requests.every((r) => !/skport|gryphline/.test(r.url)));
+  assert.match(reports()[0].description, /원신\*\* 출석 완료/);
+  assert.match(reports()[0].description, /모르는 게임 이름입니다 \(starail\)/);
 });
 
 test("명일방주의 이미 출석 응답은 실패로 알리지 않는다", async (ctx) => {
@@ -143,4 +171,32 @@ test("명일방주는 받은 보상이 없는 성공 응답을 출석 완료로 
   await runScheduled(FIRST, { ...ENV, GAMES: "arknights" });
 
   assert.match(reports()[0].description, /명일방주\*\* 실패: .*반영을 확인하지 못했습니다/);
+});
+
+const HOYOLAB_IDS = ["genshin", "starrail", "zzz", "honkai3rd", "petit"];
+const scenarios = (value) => Object.fromEntries(HOYOLAB_IDS.map((id) => [`MOCK_${id.toUpperCase()}`, value]));
+
+test("HoYoLAB은 받은 일반 보상과 특별 출석 보상을 함께 알린다", async (ctx) => {
+  const { requests, reports } = setup(ctx, scenarios("bonus"));
+  await runScheduled(FIRST, { ...ENV, GAMES: `endfield,arknights,${HOYOLAB_IDS}` });
+
+  const { description } = reports()[0];
+  assert.match(description, /원신\*\* 출석 완료\n- mock reward 3 x1\n- 특별 출석 1일째 보상 x10000/);
+  assert.match(description, /쁘띠플래닛\*\* 출석 완료\n- mock reward 3 x1\n- mock bonus \(특별 출석\) x5/);
+  assert.ok(requests.length <= 50, `외부 요청 ${requests.length}번`);
+});
+
+test("특별 출석 일수가 늘지 않으면 특별 보상을 받았다고 알리지 않는다", async (ctx) => {
+  const { reports } = setup(ctx, scenarios("bonus_full"));
+  await runScheduled(FIRST);
+
+  assert.match(reports()[0].description, /mock reward 3/);
+  assert.doesNotMatch(reports()[0].description, /특별 출석/);
+});
+
+test("보상 조회가 실패해도 성공한 출석은 성공이다", async (ctx) => {
+  const { reports } = setup(ctx, scenarios("no_rewards"));
+  await runScheduled(FIRST);
+
+  assert.equal(reports()[0].description.match(/출석 완료/g).length, 3);
 });

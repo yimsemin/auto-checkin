@@ -1,6 +1,6 @@
 # auto-checkin: 서브컬쳐게임 자동 출석
 
-**SKPORT의 일일 웹 출석**을 매일 새벽 대신 해주는 프로그램입니다.
+**SKPORT·HoYoLAB의 일일 웹 출석**을 매일 새벽 대신 해주는 프로그램입니다.
 Cloudflare 서버에서 실행되므로 **처음 한 번만 설정하면 컴퓨터를 꺼둬도 됩니다.**
 
 ## 시작하기
@@ -19,6 +19,11 @@ https://github.com/yimsemin/auto-checkin 받아서 나도 자동 출석을 쓸 �
 |---|---|---|
 | 명일방주: 엔드필드 | `endfield` | SKPORT 토큰 |
 | 명일방주 | `arknights` | SKPORT 토큰 |
+| 원신 | `genshin` | HoYoLAB 쿠키 |
+| 붕괴: 스타레일 | `starrail` | HoYoLAB 쿠키 |
+| 젠레스 존 제로 | `zzz` | HoYoLAB 쿠키 |
+| 붕괴3rd | `honkai3rd` | HoYoLAB 쿠키 |
+| 쁘띠플래닛 | `petit` | HoYoLAB 쿠키 |
 
 - ✅ 매일 **한국 시간 02:00** 자동 출석, **02:30**에 한 번 더 확인(첫 시도가 실패했을 때 재시도). 시각은 바꿀 수 있습니다
 - ✅ 한 게임이 실패해도 나머지는 계속 출석하고, 출석하지 않은 항목을 모아서 알림
@@ -28,7 +33,7 @@ https://github.com/yimsemin/auto-checkin 받아서 나도 자동 출석을 쓸 �
 
 > [!WARNING]
 > - 공식 기능이 아닌 **비공식 도구**입니다.
-> - SKPORT 토큰은 **계정에 접근할 수 있는 열쇠**입니다. 다른 사람에게 보여주거나 코드·채팅에 붙여넣지 마세요.
+> - SKPORT 토큰과 HoYoLAB 쿠키는 **계정에 접근할 수 있는 열쇠**입니다. 다른 사람에게 보여주거나 코드·채팅에 붙여넣지 마세요.
 > - 게임사가 API를 바꾸면 갑자기 동작하지 않을 수 있습니다.
 
 ## 의존성
@@ -38,7 +43,7 @@ https://github.com/yimsemin/auto-checkin 받아서 나도 자동 출석을 쓸 �
 
 ## 로그인 정보 넣기
 
-**이 프로젝트 폴더에서 연 터미널**에서 명령을 먼저 실행하고, 브라우저에서 값을 복사한 뒤 `Enter`를 누르는 순서입니다. 필요한 값만 등록하고 클립보드를 비웁니다. Windows 클립보드 기록(`Win`+`V`)을 켜 두었다면 거기서도 지우세요.
+고른 게임에 필요한 것만 넣습니다. 둘 다 **이 프로젝트 폴더에서 연 터미널**에서 명령을 먼저 실행하고, 브라우저에서 값을 복사한 뒤 `Enter`를 누르는 순서입니다. 필요한 값만 등록하고 클립보드를 비웁니다. Windows 클립보드 기록(`Win`+`V`)을 켜 두었다면 거기서도 지우세요.
 
 ### SKPORT 토큰 넣기
 
@@ -55,9 +60,22 @@ https://github.com/yimsemin/auto-checkin 받아서 나도 자동 출석을 쓸 �
 
 SKPORT에서 **로그아웃하면 토큰이 무효**가 됩니다. 로그아웃하지 말고 창을 닫으세요.
 
+### HoYoLAB 쿠키 넣기
+
+1. 아래 명령을 실행하고, `Enter를 누르세요`가 나오면 그대로 둡니다.
+
+   ```powershell
+   node scripts/set-login.js hoyolab
+   ```
+
+2. [HoYoLAB 프로필](https://www.hoyolab.com/accountCenter/postList)에 로그인합니다.
+3. `F12` → **Network**(네트워크) 탭을 열고 새로고침한 뒤, 검색 칸에 `getGameRecordCard`를 입력해 나온 요청을 누릅니다.
+4. **Request Headers**(요청 헤더)의 `cookie` **값만** 복사합니다.
+5. 터미널로 돌아와 `Enter`를 누릅니다.
+
 ## Discord 알림 켜기
 
-토큰 만료를 바로 알 수 있으니 켜두기를 권합니다.
+토큰·쿠키 만료를 바로 알 수 있으니 켜두기를 권합니다.
 
 1. Discord에서 알림 받을 채널의 ⚙️(채널 편집) → **연동** → **웹후크** → **새 웹후크** → **웹후크 URL 복사**
 2. 아래 명령을 실행하고 붙여넣습니다. Windows에서 `npx.ps1`을 로드할 수 없다는 오류가 나면 `npx` 대신 `npx.cmd`를 쓰세요.
@@ -69,7 +87,7 @@ npx wrangler secret put DISCORD_WEBHOOK
 
 ## 게임 고르기
 
-에이전트에게 "게임 목록 바꿔 줘"라고 하거나, 아래 명령에 [지원 게임](#지원-게임)의 이름을 쉼표로 이어 **전부** 적습니다(예: `endfield,arknights`).
+에이전트에게 "게임 목록 바꿔 줘"라고 하거나, 아래 명령에 [지원 게임](#지원-게임)의 이름을 쉼표로 이어 **전부** 적습니다(예: `endfield,genshin`).
 
 ```powershell
 npx wrangler secret put GAMES
@@ -79,7 +97,7 @@ npx wrangler secret put GAMES
 
 이 폴더를 에이전트로 열고 말하면 됩니다.
 
-- "토큰 다시 넣어 줘": `만료되었거나 잘못되었습니다` 알림이 왔을 때
+- "토큰(또는 쿠키) 다시 넣어 줘": `만료되었거나 잘못되었습니다` 알림이 왔을 때
 - "지금 출석해서 확인해 줘"
 - "출석 시각을 바꿔 줘"
 - "최신 버전으로 다시 배포해 줘": 다른 컴퓨터에서도 같은 Cloudflare 계정이면 설정이 남아 있습니다
@@ -92,5 +110,6 @@ npx wrangler secret put GAMES
 아래 프로젝트의 동작 방식을 참고했고, 코드는 새로 작성했습니다.
 
 - SKPORT: [Areha11Fz/ArknightsEndfieldAutoCheckIn](https://github.com/Areha11Fz/ArknightsEndfieldAutoCheckIn), [torikushiii/endfield-auto](https://github.com/torikushiii/endfield-auto), [miguotw/MiYako-DCB](https://github.com/miguotw/MiYako-DCB)
+- HoYoLAB: [torikushiii/hoyolab-auto](https://github.com/torikushiii/hoyolab-auto), [thesadru/genshin.py](https://github.com/thesadru/genshin.py), [BennettChina/mihoyo-sign](https://github.com/BennettChina/mihoyo-sign)
 
 라이선스: [MIT](LICENSE)

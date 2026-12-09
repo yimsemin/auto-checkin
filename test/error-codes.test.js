@@ -16,6 +16,14 @@ test("오류 종류 코드마다 알림 문구와 docs/error-codes.md 항목이 
     }
   };
   check("../src/skport.js", "new SkportError", "ERROR_REASON", ["no_games", "no_tokens", "unknown_game", "unknown"]);
+  check("../src/hoyolab.js", "new HoyolabError", "HOYOLAB_REASON", [
+    "no_cookie",
+    "auth_expired",
+    "verification_required",
+    "no_character",
+    "request_failed",
+    "unknown",
+  ]);
 });
 
 test("알림이 안내하는 제목은 README에 있다", () => {

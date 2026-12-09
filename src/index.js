@@ -1,15 +1,21 @@
-// 게임 일일 출석 Cloudflare Worker: SKPORT 게임. 게임마다 계정 하나(그 계정의 모든 캐릭터).
+// 게임 일일 출석 Cloudflare Worker: SKPORT와 HoYoLAB의 게임. 게임마다 계정 하나(SKPORT는 그 계정의 모든 캐릭터).
 // - 출석할 게임: GAMES 시크릿(쉼표로 구분한 게임 이름)에 적은 것만
 // - 예약 실행(Cron): wrangler.toml의 [triggers]에 적힌 시각에 자동 출석
 // - 수동 실행: https://<워커 주소>/run?key=<RUN_KEY>
 
 import { timingSafeEqual } from "node:crypto";
-import { openSession, parseToken, GAMES as ALL_GAMES, SkportError } from "./skport.js";
+import { checkIn as checkInHoyolab, GAMES as HOYOLAB_GAMES, HoyolabError } from "./hoyolab.js";
+import { openSession, parseToken, GAMES as SKPORT_GAMES, SkportError } from "./skport.js";
 
 // 두 번째 Cron(재시도). 시각을 바꾼 설치는 wrangler.toml의 RETRY_CRON 값을 쓴다.
 const DEFAULT_RETRY_CRON = "30 17 * * *";
 const COLOR = { claimed: 0xffd700, already: 0x3498db, failed: 0xe74c3c };
 const TEXT = { "Content-Type": "text/plain; charset=utf-8" };
+const ALL_GAMES = [
+  ...SKPORT_GAMES.map((game) => ({ ...game, platform: "skport" })),
+  ...HOYOLAB_GAMES.map((game) => ({ ...game, platform: "hoyolab" })),
+];
+
 // 실패 알림의 이유 문구. 키는 오류 종류 코드(docs/error-codes.md)다.
 const ERROR_REASON = {
   no_games: () => "출석할 게임을 고르지 않았습니다",
@@ -26,18 +32,32 @@ const ERROR_REASON = {
   unknown: (detail) => `예상하지 못한 오류가 발생했습니다 (${detail})`,
 };
 
+const HOYOLAB_REASON = {
+  no_cookie: "HOYOLAB_COOKIE 시크릿이 비어 있습니다",
+  auth_expired: "HOYOLAB_COOKIE가 만료되었거나 잘못되었습니다",
+  verification_required: "추가 인증이 필요합니다. 공식 출석 페이지에서 직접 출석하세요",
+  no_character: "계정에서 게임 캐릭터를 찾지 못했습니다",
+  request_failed: "HoYoLAB 요청이 실패했습니다",
+  bad_response: "HoYoLAB 응답을 해석하지 못했습니다",
+  claim_unverified: "출석 요청 후에도 출석이 반영되지 않았습니다",
+  unknown: "예상하지 못한 오류가 발생했습니다",
+};
+
 // 사용자가 직접 해결할 수 있는 실패에 붙이는 안내. 따옴표 안은 README의 제목이다.
 const NEXT_STEP = {
   no_games: "README의 '게임 고르기'를 따라 하는 게임을 등록하세요",
   unknown_game: "README의 '게임 고르기'에 있는 이름으로 다시 등록하세요",
   no_tokens: "README의 'SKPORT 토큰 넣기'를 따라 하세요",
   token_invalid: "README의 'SKPORT 토큰 넣기'를 따라 다시 넣으세요",
+  no_cookie: "README의 'HoYoLAB 쿠키 넣기'를 따라 하세요",
+  auth_expired: "README의 'HoYoLAB 쿠키 넣기'를 따라 다시 넣으세요",
   role_not_found: "하지 않는 게임이면 README의 '게임 고르기'를 따라 빼세요",
+  no_character: "하지 않는 게임이면 README의 '게임 고르기'를 따라 빼세요",
 };
 
 /** 캐릭터마다 결과 하나. 한 캐릭터의 실패는 다른 캐릭터의 출석을 막지 않는다. */
 async function runSkport(game, token, session) {
-  const base = { game: game.id, name: game.name };
+  const base = { game: game.id, name: game.name, platform: game.platform };
   const failed = (e, name = game.name) => {
     const known = e instanceof SkportError;
     return {
@@ -70,6 +90,19 @@ async function runSkport(game, token, session) {
   return results;
 }
 
+async function runHoyolab(env, game) {
+  const base = { game: game.id, name: game.name, platform: game.platform };
+  if (!env.HOYOLAB_COOKIE) return { ...base, status: "failed", kind: "no_cookie", detail: "" };
+  try {
+    const send = (url, init) => fetch(url, init);
+    return { ...base, ...(await checkInHoyolab(send, game, env.HOYOLAB_COOKIE)) };
+  } catch (e) {
+    const known = e instanceof HoyolabError;
+    // 알 수 없는 오류의 메시지에는 요청 헤더(쿠키)가 섞일 수 있어 종류 이름만 남긴다.
+    return { ...base, status: "failed", kind: known ? e.kind : "unknown", detail: known ? e.detail : String(e?.name) };
+  }
+}
+
 function log(results) {
   for (const r of results) console.log(`[${r.name}] ${r.status}${r.kind ? ` ${r.kind}: ${r.detail}` : ""}`);
 }
@@ -91,7 +124,11 @@ async function runAll(env) {
   // SKPORT 로그인은 한 번만 하고 SKPORT 게임들이 함께 쓴다.
   let opened;
   const session = () => (opened ??= openSession(token));
-  const results = (await Promise.all(games.map((game) => runSkport(game, token, session)))).flat();
+  const results = (
+    await Promise.all(
+      games.map((game) => (game.platform === "skport" ? runSkport(game, token, session) : runHoyolab(env, game))),
+    )
+  ).flat();
   results.push(...problems);
   log(results);
   return results;
@@ -104,7 +141,10 @@ function describe(r) {
   const withRewards = (head) => (rewards ? `${head}\n${rewards}` : head);
   if (r.status === "claimed") return withRewards(`✅ **${r.name}** 출석 완료`);
   if (r.status === "already") return withRewards(`☑️ **${r.name}** 오늘은 이미 출석했습니다`);
-  const reason = ERROR_REASON[r.kind](r.detail, r.name);
+  const reason =
+    r.platform === "hoyolab"
+      ? `${HOYOLAB_REASON[r.kind]}${r.detail ? ` (${r.detail})` : ""}`
+      : ERROR_REASON[r.kind](r.detail, r.name);
   const next = NEXT_STEP[r.kind];
   return `❌ **${r.name}** 실패: ${reason}${next ? `\n→ ${next}` : ""}`;
 }

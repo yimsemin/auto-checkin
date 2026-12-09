@@ -1,9 +1,11 @@
-// 클립보드의 로그인 정보를 시크릿에 등록한다: node scripts/set-login.js skport
+// 클립보드의 로그인 정보를 시크릿에 등록한다: node scripts/set-login.js skport|hoyolab
 // 값은 화면·파일·명령 인자에 남기지 않는다.
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+const COOKIE_NAMES = ["ltoken_v2", "ltmid_v2", "ltuid_v2"];
 
 /** pick은 복사한 글에서 등록할 값을 고르고, 없으면 찾지 못한 것의 이름(missing)을 돌려준다. */
 export const TARGETS = {
@@ -14,6 +16,16 @@ export const TARGETS = {
       const value = text.trim().replace(/^ACCOUNT_TOKEN[=\s]+/, "");
       // 명령어나 주소처럼 토큰이 아닌 것이 남아 있으면 등록하지 않는다.
       return /^(?!https?:)[^\s;]{16,}$/.test(value) ? { value } : { missing: "ACCOUNT_TOKEN 값" };
+    },
+  },
+  hoyolab: {
+    secret: "HOYOLAB_COOKIE",
+    copyWhat: "쿠키를",
+    pick(text) {
+      const found = COOKIE_NAMES.map((name) => [name, text.match(new RegExp(`(?:^|[;:\\s])${name}=([^;\\s"']+)`))?.[1]]);
+      const missing = found.filter(([, value]) => !value).map(([name]) => name);
+      if (missing.length) return { missing: missing.join(", ") };
+      return { value: found.map(([name, value]) => `${name}=${value}`).join("; ") };
     },
   },
 };
@@ -66,7 +78,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const name = process.argv[2];
   const target = Object.hasOwn(TARGETS, name ?? "") ? TARGETS[name] : null;
   if (!target) {
-    console.error("node scripts/set-login.js 뒤에 skport를 붙여 실행하세요.");
+    console.error("node scripts/set-login.js 뒤에 skport 또는 hoyolab을 붙여 실행하세요.");
     process.exitCode = 1;
   } else if (!process.stdin.isTTY) {
     // 직접 연 터미널에서만 실행한다. 그 외에는 Enter를 기다릴 수 없다.
