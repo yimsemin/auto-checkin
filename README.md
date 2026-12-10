@@ -3,6 +3,8 @@
 **SKPORT·HoYoLAB의 일일 웹 출석**을 매일 새벽 대신 해주는 프로그램입니다.
 Cloudflare 서버에서 실행되므로 **처음 한 번만 설정하면 컴퓨터를 꺼둬도 됩니다.**
 
+[개발자 계정 출석 기록](https://auto-checkin.subproject.workers.dev/history) (엔드필드·원신·쁘띠플래닛)
+
 ## 시작하기
 
 AI 코딩 에이전트(Claude Code, Codex 등)에게 이렇게 말하세요.
@@ -100,6 +102,7 @@ npx wrangler secret put GAMES
 - "토큰(또는 쿠키) 다시 넣어 줘": `만료되었거나 잘못되었습니다` 알림이 왔을 때
 - "지금 출석해서 확인해 줘"
 - "출석 시각을 바꿔 줘"
+- "출석 기록을 켜 줘": 날짜별 성공 여부를 `https://<Worker 주소>/history`에 보여 줍니다. (공개주소)
 - "최신 버전으로 다시 배포해 줘": 다른 컴퓨터에서도 같은 Cloudflare 계정이면 설정이 남아 있습니다
 - "자동 출석 그만 쓸래"
 

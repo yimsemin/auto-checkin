@@ -27,9 +27,9 @@ function setup(ctx, scenarios = {}) {
   return { requests, logs, reports };
 }
 
-async function runScheduled(cron, env = ENV) {
+async function runScheduled(cron, env = ENV, scheduledTime) {
   let done;
-  await worker.scheduled({ cron }, env, { waitUntil: (p) => (done = p) });
+  await worker.scheduled({ cron, scheduledTime }, env, { waitUntil: (p) => (done = p) });
   await done;
 }
 
@@ -78,13 +78,15 @@ test("게임 UID는 알림과 로그에 남기지 않는다", async (ctx) => {
   assert.doesNotMatch(`${reports()[0].description}\n${logs.join("\n")}`, /900000001/);
 });
 
-test("서버가 여러 곳이면 캐릭터마다 출석하고, 하나가 실패해도 알린다", async (ctx) => {
+test("서버가 여러 곳이면 캐릭터마다 출석하고, 하나라도 못 하면 그 게임은 실패로 남긴다", async (ctx) => {
   const { logs, reports } = setup(ctx, { MOCK_ENDFIELD: "one_server_fails" });
-  await runScheduled(FIRST);
+  const kv = fakeKv();
+  await runScheduled(FIRST, { ...ENV, HISTORY: kv, SHOW_HISTORY: "on" });
 
   const { description } = reports()[0];
   assert.match(description, /엔드필드 \(Asia\)\*\* 출석 완료/);
   assert.match(description, /엔드필드 \(Americas\/Europe\)\*\* 실패/);
+  assert.deepEqual(Object.values(await kv.get("history"))[0], { endfield: false, genshin: true, petit: true });
   assert.doesNotMatch(`${description}\n${logs.join("\n")}`, /90000000/);
 });
 
@@ -199,4 +201,48 @@ test("보상 조회가 실패해도 성공한 출석은 성공이다", async (ct
   await runScheduled(FIRST);
 
   assert.equal(reports()[0].description.match(/출석 완료/g).length, 3);
+});
+
+function fakeKv() {
+  const store = new Map();
+  return {
+    get: async (key) => (store.has(key) ? JSON.parse(store.get(key)) : null),
+    put: async (key, value) => void store.set(key, value),
+  };
+}
+
+test("출석 기록은 날짜별로 재시도 결과까지 반영하고, 실행이 없던 날도 보여준다", async (ctx) => {
+  ctx.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-11T00:00:00Z") });
+  setup(ctx);
+  const env = { ...ENV, HISTORY: fakeKv(), SHOW_HISTORY: "on\n" };
+  const fetchOk = globalThis.fetch;
+  const down = (url, init) => (url.includes("hoyolab.com") ? Promise.reject(new TypeError()) : fetchOk(url, init));
+
+  // 12-08: HoYoLAB 실패로 끝남. 12-09: 실행 없음. 12-10: 첫 실행 실패 후 재시도 성공.
+  ctx.mock.method(globalThis, "fetch", down);
+  await runScheduled(FIRST, env, Date.parse("2026-12-07T17:00:00Z"));
+  await runScheduled(FIRST, env, Date.parse("2026-12-09T17:00:00Z"));
+  ctx.mock.method(globalThis, "fetch", fetchOk);
+  await runScheduled(RETRY, env, Date.parse("2026-12-09T17:30:00Z"));
+
+  const text = await (await worker.fetch(new Request("https://worker.test/history"), env)).text();
+  assert.deepEqual(text.split("\n").slice(2), [
+    "2026-12-10  ✅ 엔드필드  ✅ 원신  ✅ 쁘띠플래닛",
+    "2026-12-09  기록 없음",
+    "2026-12-08  ✅ 엔드필드  ❌ 원신  ❌ 쁘띠플래닛",
+  ]);
+});
+
+test("출석 기록 저장이 실패해도 알림은 보내고, 켜지 않으면 기록도 /history도 없다", async (ctx) => {
+  const { reports } = setup(ctx);
+  const broken = { get: async () => Promise.reject(new Error("kv down")) };
+  await runScheduled(FIRST, { ...ENV, HISTORY: broken, SHOW_HISTORY: "on" });
+  assert.equal(reports().length, 1);
+
+  const kv = fakeKv();
+  const off = { ...ENV, HISTORY: kv };
+  await runScheduled(FIRST, off);
+  assert.equal(await kv.get("history"), null);
+  const res = await worker.fetch(new Request("https://worker.test/history"), off);
+  assert.equal(await res.text(), "auto-checkin 동작 중");
 });

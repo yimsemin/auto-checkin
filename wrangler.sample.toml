@@ -18,3 +18,8 @@ RETRY_CRON = "30 17 * * *"
 
 [observability]
 enabled = true
+
+# 출석 기록 저장소. 배포할 때 만들어지거나 기존 것을 이어받는다. 지우지 않는다.
+# 기록은 기본이 꺼짐이고, 켜고 끄는 방법은 docs/agent-setup.md의 '설정을 바꿀 때'에 있다.
+[[kv_namespaces]]
+binding = "HISTORY"

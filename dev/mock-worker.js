@@ -16,7 +16,10 @@ export default {
       ACCOUNT_TOKEN: "mock",
       HOYOLAB_COOKIE: "mock",
       DISCORD_WEBHOOK: WEBHOOK,
+      SHOW_HISTORY: "on",
     };
     return worker.scheduled(event, mock, ctx);
   },
+  // /history 확인용
+  fetch: (request, env) => worker.fetch(request, { ...env, SHOW_HISTORY: "on" }),
 };

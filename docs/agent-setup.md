@@ -63,7 +63,8 @@ node -e "process.stdout.write(require('crypto').randomBytes(24).toString('hex'))
 
 - **다시 배포**(코드 업데이트·다른 컴퓨터): 절차 1~3만 한다. 시크릿은 서버에 남으므로 다시 넣게 하지 않는다. `wrangler.toml`은 컴퓨터마다 따로 있으니 출석 시각을 바꿨는지 묻는다.
 - **출석 시각**: `wrangler.toml`의 `crons`(UTC, 한국 시간 - 9시간)를 고치고, `RETRY_CRON`을 두 번째 값(재시도)과 같게 한 뒤 배포한다. 코드는 고치지 않는다. HoYoLAB 게임이 있으면 한국 시간 01:00 이후로 잡는다(그때 하루가 바뀐다).
-- **그만 쓰기**: 사용자 확인 뒤 `npx wrangler delete`.
+- **출석 기록**: 켜기는 `echo on | npx wrangler secret put SHOW_HISTORY`, 끄기는 `npx wrangler secret delete SHOW_HISTORY`. 켠 뒤의 예약 실행만 최근 365일 보관하고, 꺼도 쌓인 기록은 남는다.
+- **그만 쓰기**: 사용자 확인 뒤 `npx wrangler delete`. 이어서 `npx wrangler kv namespace list`로 `auto-checkin-history`의 ID를 찾아 `npx wrangler kv namespace delete --namespace-id <ID>`로 지운다(남기면 새로 설치할 때 배포가 실패할 수 있다).
 
 ## 마칠 때 알려 줄 것
 

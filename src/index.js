@@ -2,8 +2,10 @@
 // - 출석할 게임: GAMES 시크릿(쉼표로 구분한 게임 이름)에 적은 것만
 // - 예약 실행(Cron): wrangler.toml의 [triggers]에 적힌 시각에 자동 출석
 // - 수동 실행: https://<워커 주소>/run?key=<RUN_KEY>
+// - 출석 기록(선택): SHOW_HISTORY 시크릿이 on이면 예약 실행 결과를 HISTORY(KV)에 남기고 /history로 보여 준다
 
 import { timingSafeEqual } from "node:crypto";
+import { historyText, recordHistory } from "./history.js";
 import { checkIn as checkInHoyolab, GAMES as HOYOLAB_GAMES, HoyolabError } from "./hoyolab.js";
 import { openSession, parseToken, GAMES as SKPORT_GAMES, SkportError } from "./skport.js";
 
@@ -180,6 +182,9 @@ async function notifyDiscord(env, results) {
   if (!res.ok) console.log(`discord webhook failed: HTTP ${res.status}`);
 }
 
+// 켜기·끄기는 서버에 남는 시크릿으로 정한다. 어느 컴퓨터에서 배포해도 설정이 유지된다.
+const historyOn = (env) => Boolean(env.HISTORY) && String(env.SHOW_HISTORY ?? "").trim().toLowerCase() === "on";
+
 function keyMatches(given, expected) {
   const a = Buffer.from(String(given ?? ""));
   const b = Buffer.from(String(expected));
@@ -192,6 +197,10 @@ export default {
     ctx.waitUntil(
       (async () => {
         const results = await runAll(env);
+        if (historyOn(env)) {
+          // 기록 실패는 알림에 영향을 주지 않는다.
+          await recordHistory(env.HISTORY, results, event.scheduledTime).catch((e) => console.log(`history failed: ${e?.name}`));
+        }
         const news = results.some((r) => r.status === "claimed" || r.status === "failed");
         if (event.cron !== (env.RETRY_CRON || DEFAULT_RETRY_CRON) || news) await notifyDiscord(env, results);
       })(),
@@ -201,6 +210,9 @@ export default {
   // 수동 실행: 결과를 화면에 보여주고, 알림도 항상 보낸다.
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/history" && historyOn(env)) {
+      return new Response(await historyText(env.HISTORY, ALL_GAMES), { headers: TEXT });
+    }
     if (url.pathname !== "/run" || !env.RUN_KEY) return new Response("auto-checkin 동작 중", { headers: TEXT });
     if (!keyMatches(url.searchParams.get("key"), env.RUN_KEY)) {
       return new Response("key가 맞지 않습니다", { status: 403, headers: TEXT });
