@@ -13,6 +13,11 @@ import { openSession, parseToken, GAMES as SKPORT_GAMES, SkportError } from "./s
 const DEFAULT_RETRY_CRON = "30 17 * * *";
 const COLOR = { claimed: 0xffd700, already: 0x3498db, failed: 0xe74c3c };
 const TEXT = { "Content-Type": "text/plain; charset=utf-8" };
+// 알림에 표시할 이름과 이미지. Discord 웹후크에 설정한 값보다 우선한다.
+const SENDER = {
+  username: "출석냥이 (Check-in Cat)",
+  avatar_url: "https://raw.githubusercontent.com/yimsemin/auto-checkin/main/assets/avatar.png",
+};
 const ALL_GAMES = [
   ...SKPORT_GAMES.map((game) => ({ ...game, platform: "skport" })),
   ...HOYOLAB_GAMES.map((game) => ({ ...game, platform: "hoyolab" })),
@@ -164,6 +169,7 @@ async function notifyDiscord(env, results) {
   const failed = results.some((r) => r.status === "failed");
   const claimed = results.some((r) => r.status === "claimed");
   const body = {
+    ...SENDER,
     embeds: [
       {
         title: failed ? "게임 출석 실패 있음" : "게임 출석 결과",
