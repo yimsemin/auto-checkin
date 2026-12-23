@@ -2,8 +2,8 @@
 
 ## 프로젝트
 
-- **의도**: SKPORT와 HoYoLAB 게임([지원 게임](README.md#지원-게임))의 일일 웹 출석 중 사용자가 고른 게임을 Cloudflare Workers 하나의 예약 실행(Cron)으로 매일 자동 처리해(게임마다 계정 하나. 서버가 여러 곳이면 모두), 컴퓨터를 켜두지 않아도 출석 보상을 받게 한다.
-- **사용자**: 지원 게임 플레이어(비개발자 포함). AI 에이전트의 도움을 받거나 README를 따라 `wrangler login` → 배포 → 게임 고르기 → 토큰·쿠키 등록을 한 번 하고, 이후에는 Discord 알림만 본다.
+- **의도**: SKPORT와 HoYoLAB 게임([지원 게임](README.md#지원-게임))의 일일 웹 출석을 Cloudflare Workers 하나의 예약 실행(Cron)으로 매일 자동 처리해, 컴퓨터를 켜두지 않아도 출석 보상을 받게 한다. 로그인 정보를 등록한 쪽의 모든 게임이 대상이다(게임마다 계정 하나, 서버가 여러 곳이면 모두). 캐릭터가 없는 게임과 사용자가 숨긴 게임은 알리지 않는다.
+- **사용자**: 지원 게임 플레이어(비개발자 포함). AI 에이전트의 도움을 받거나 README를 따라 `wrangler login` → 배포 → 토큰·쿠키 등록을 한 번 하고, 이후에는 Discord 알림만 본다.
 - **성공 기준**: 배포 후 매일 정한 시각(기본 KST 02:00, 재시도 02:30)에 출석이 되고, 한 게임의 실패가 다른 게임을 막지 않으며, 실패·토큰·쿠키 만료 시 Discord 알림으로 이유와 할 일을 알 수 있다.
 - **하지 않을 것**: 출석 외 게임 기능(스태미나·미션 알림 등), 웹 UI(글자로만 보여 주는 출석 기록 `/history`는 예외), 토큰을 대신 받아 주는 공용 서비스, 다계정 처리, CAPTCHA·추가 인증 우회, GitHub Actions 배포.
 
@@ -24,7 +24,7 @@
 
 - 커밋·PR 제목은 한국어로 쓴다.
 - 사용자 문구의 용어는 [용어집](docs/glossary.md)을 따르고, 분기는 문구가 아니라 [오류 종류 코드](docs/error-codes.md)로 한다.
-- 모든 지원 게임은 동등하며 기본 선택을 두지 않는다. 실제 계정으로 검증할 수 있는 게임은 개발자가 하는 엔드필드·원신·쁘띠플래닛뿐이다.
+- 모든 지원 게임은 동등하다. 게임 선택 설정을 두지 않고, 등록한 로그인 정보로 대상을 정한다. 실제 계정으로 검증할 수 있는 게임은 개발자 계정에 캐릭터가 있는 엔드필드·원신·젠레스 존 제로·쁘띠플래닛뿐이다.
 - SKPORT·HoYoLAB API는 비공식이다. 호출 방식(엔드포인트·서명·필수 헤더)은 `src/skport.js`와 `src/hoyolab.js`에만 두고, 바뀌면 거기만 고친다.
 - 참고한 프로젝트(README의 '개발')는 동작만 참고한다. 라이선스가 없거나 AGPL-3.0(`hoyolab-auto`)인 곳이 있어, 코드를 가져오려면 라이선스를 먼저 검토한다.
 - 자동 출석은 SKPORT·HoYoLAB 모두 약관상 허용이 확인되지 않았다.
@@ -33,7 +33,7 @@
 - 출석 기록(`/history`)은 원하는 사용자 누구나 켤 수 있는 선택 기능이다. 켜기·끄기는 `SHOW_HISTORY` 시크릿으로 정하고, `HISTORY` KV 바인딩은 `wrangler.sample.toml`에 항상 둔다.
 - 예약 실행은 Cron을 임시로 바꿔 확인하지 않는다(반영에 최대 15분이 걸린다). `/run`이나 가짜 응답 실행으로 확인한다.
 - 배포는 예약 실행(Cron)이 필요해 Cloudflare Workers를 쓰며 `npx wrangler deploy`로 직접 한다. GitHub 푸시는 배포를 일으키지 않는다.
-- `ACCOUNT_TOKEN`·`HOYOLAB_COOKIE`·`DISCORD_WEBHOOK`·`RUN_KEY`은 Cloudflare 시크릿에만 둔다. 에이전트는 이 값을 입력·출력하지 않고 사용자에게 등록 명령(토큰·쿠키는 `node scripts/set-login.js`, 나머지는 `npx wrangler secret put`)을 안내한다.
+- `ACCOUNT_TOKEN`·`HOYOLAB_COOKIE`·`DISCORD_WEBHOOK`·`RUN_KEY`은 Cloudflare 시크릿에만 둔다. 에이전트는 이 값을 입력·출력하지 않으며 사용자에게 등록 명령(토큰·쿠키는 `node scripts/set-login.js`, 나머지는 `npx wrangler secret put`)을 안내한다.
 
 <!-- ysm-baseline:start rev=3062316474 -->
 ## 공통 작업 규칙

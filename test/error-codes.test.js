@@ -10,17 +10,17 @@ test("오류 종류 코드마다 알림 문구와 docs/error-codes.md 항목이 
   const check = (source, errorClass, table, extra) => {
     const thrown = [...read(source).matchAll(new RegExp(`${errorClass}\\([^"\\n]*"(\\w+)"`, "g"))].map((m) => m[1]);
     const block = worker.split(`const ${table} = {`)[1].split("\n};")[0];
-    for (const kind of new Set([...thrown, ...extra])) {
+    // 캐릭터가 없다는 코드는 알림에 나오지 않아 문구가 없다.
+    const hidden = ["role_not_found", "no_character"];
+    for (const kind of new Set([...thrown, ...extra].filter((k) => !hidden.includes(k)))) {
       assert.match(block, new RegExp(`^  ${kind}: `, "m"), `index.js의 ${table}에 ${kind} 없음`);
       assert.ok(doc.includes(`\`${kind}\``), `docs/error-codes.md에 ${kind} 없음`);
     }
   };
-  check("../src/skport.js", "new SkportError", "ERROR_REASON", ["no_games", "no_tokens", "unknown_game", "unknown"]);
+  check("../src/skport.js", "new SkportError", "ERROR_REASON", ["unknown"]);
   check("../src/hoyolab.js", "new HoyolabError", "HOYOLAB_REASON", [
-    "no_cookie",
     "auth_expired",
     "verification_required",
-    "no_character",
     "request_failed",
     "unknown",
   ]);

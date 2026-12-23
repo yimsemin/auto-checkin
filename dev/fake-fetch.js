@@ -1,5 +1,5 @@
 // SKPORT·HoYoLAB·Discord 흉내. 네트워크에 접속하지 않는다.
-// 상황은 MOCK_ENDFIELD(ok, already, expired: SKPORT 로그인 실패, unverified, two_servers, one_server_fails), MOCK_ARKNIGHTS(ok, already, no_award),
+// 상황은 MOCK_ENDFIELD(ok, already, expired: SKPORT 로그인 실패, none: 캐릭터 없음, unverified, two_servers, one_server_fails), MOCK_ARKNIGHTS(ok, already, no_award, none: 캐릭터 없음),
 // HoYoLAB 게임별 MOCK_<게임 이름 대문자> 값(아래 HOYOLAB의 키)으로 고른다(기본 ok).
 // bonus는 특별 출석 진행 중, bonus_full은 특별 출석을 이미 다 채운 상태다.
 
@@ -69,10 +69,9 @@ export function fakeFetch(env = {}) {
       const role = { roleId: "900000001", serverId: "7", serverName: "Asia" };
       const other = { roleId: "900000002", serverId: "8", serverName: "Americas/Europe" };
       const roles = ["two_servers", "one_server_fails"].includes(endfield) ? [role, other] : [role];
-      const list = [
-        { appCode: "endfield", bindingList: [{ defaultRole: role, roles }] },
-        { appCode: "arknights", bindingList: [{ uid: "2" }] },
-      ];
+      const list = [];
+      if (endfield !== "none") list.push({ appCode: "endfield", bindingList: [{ defaultRole: role, roles }] });
+      if (env.MOCK_ARKNIGHTS !== "none") list.push({ appCode: "arknights", bindingList: [{ uid: "2" }] });
       return Response.json({ code: 0, data: { list } });
     }
     if (url.endsWith("/api/v1/game/attendance")) {

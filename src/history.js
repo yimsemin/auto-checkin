@@ -15,6 +15,8 @@ export async function recordHistory(kv, results, time = Date.now()) {
   const run = {};
   for (const r of results) if (r.game) run[r.game] = (run[r.game] ?? true) && r.status !== "failed";
   for (const [game, ok] of Object.entries(run)) day[game] ||= ok;
+  // 재시도에서 게임이 출석되면 앞서 남긴 SKPORT·HoYoLAB 전체 실패는 지운다.
+  for (const r of results) if (r.game && r.status !== "failed") delete day[r.platform];
   await kv.put(KEY, JSON.stringify(Object.fromEntries(Object.entries(days).sort().slice(-KEEP_DAYS))));
 }
 
