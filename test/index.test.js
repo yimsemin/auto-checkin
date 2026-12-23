@@ -7,15 +7,24 @@ import { fakeFetch, WEBHOOK } from "../dev/fake-fetch.js";
 const FIRST = "0 17 * * *";
 const RETRY = "30 17 * * *";
 const ENV = {
-  GAMES: "endfield,genshin,petit",
   ACCOUNT_TOKEN: "endfield-secret",
   HOYOLAB_COOKIE: "hoyolab-secret",
   DISCORD_WEBHOOK: WEBHOOK,
   RUN_KEY: "k",
 };
 
+// 기본 상황: 엔드필드·원신·쁘띠플래닛만 하는 계정.
+const MINE = {
+  MOCK_ARKNIGHTS: "none",
+  MOCK_STARRAIL: "no_character",
+  MOCK_ZZZ: "no_character",
+  MOCK_HONKAI3RD: "no_character",
+};
+// 모든 게임을 하는 계정.
+const ALL = Object.fromEntries(Object.keys(MINE).map((key) => [key, "ok"]));
+
 function setup(ctx, scenarios = {}) {
-  const fake = fakeFetch(scenarios);
+  const fake = fakeFetch({ ...MINE, ...scenarios });
   const requests = [];
   const logs = [];
   for (const level of ["log", "error"]) ctx.mock.method(console, level, (line) => logs.push(line));
@@ -63,7 +72,7 @@ test("한 게임이 실패해도 나머지는 출석하고, 못 한 것을 한 �
   const [report] = reports();
   const [done, rest] = report.description.split("이번에 출석하지 않은 항목");
   assert.match(done, /쁘띠플래닛\*\* 출석 완료/);
-  assert.match(rest, /엔드필드\*\* 실패/);
+  assert.match(rest, /SKPORT\*\* 실패/);
   assert.match(rest, /원신\*\* 오늘은 이미 출석했습니다/);
 
   await runScheduled(RETRY); // 실패가 남아 있으면 재시도 결과도 알린다.
@@ -90,24 +99,57 @@ test("서버가 여러 곳이면 캐릭터마다 출석하고, 하나라도 못 
   assert.doesNotMatch(`${description}\n${logs.join("\n")}`, /90000000/);
 });
 
-test("고른 게임의 토큰·쿠키가 없으면 요청하지 않고 할 일을 알린다", async (ctx) => {
+test("로그인 정보를 등록한 곳의 게임만 요청한다", async (ctx) => {
+  const { requests, reports } = setup(ctx);
+  await runScheduled(FIRST, { ...ENV, ACCOUNT_TOKEN: undefined });
+
+  assert.ok(requests.every((r) => !/skport|gryphline/.test(r.url)));
+  assert.equal(reports()[0].description.match(/출석 완료/g).length, 2);
+  assert.doesNotMatch(reports()[0].description, /실패/);
+});
+
+test("로그인 정보가 하나도 없으면 요청하지 않고 할 일을 알린다", async (ctx) => {
   const { requests, reports } = setup(ctx);
   await runScheduled(FIRST, { ...ENV, ACCOUNT_TOKEN: undefined, HOYOLAB_COOKIE: undefined });
 
   assert.ok(requests.every((r) => r.url === WEBHOOK));
-  assert.match(reports()[0].description, /ACCOUNT_TOKEN 시크릿이 비어 있습니다\n→ README의 'SKPORT 토큰 넣기'/);
-  assert.match(reports()[0].description, /HOYOLAB_COOKIE 시크릿이 비어 있습니다\n→ README의 'HoYoLAB 쿠키 넣기'/);
+  assert.match(reports()[0].description, /로그인 정보가 없습니다.*\n→ README의 '로그인 정보 넣기'/);
 });
 
-test("게임을 고르지 않으면 아무 게임도 요청하지 않고 알린다", async (ctx) => {
-  const { requests, reports } = setup(ctx);
-  await runScheduled(FIRST, { ...ENV, GAMES: undefined });
+test("캐릭터가 없는 게임은 알림에 넣지 않는다", async (ctx) => {
+  const { reports } = setup(ctx);
+  await runScheduled(FIRST);
 
-  assert.ok(requests.every((r) => r.url === WEBHOOK));
-  assert.match(reports()[0].description, /출석할 게임을 고르지 않았습니다/);
+  assert.doesNotMatch(reports()[0].description, /명일방주|스타레일|젠레스|붕괴3rd|실패/);
 });
 
-test("수동 실행은 열쇠가 맞을 때만 고른 게임을 처리하고 결과를 보여준다", async (ctx) => {
+test("등록한 계정에 캐릭터가 하나도 없으면 알린다", async (ctx) => {
+  const { reports } = setup(ctx, { MOCK_ENDFIELD: "none" });
+  await runScheduled(FIRST);
+
+  assert.match(reports()[0].description, /SKPORT\*\* 실패: 등록한 계정에서 게임 캐릭터를 하나도 찾지 못했습니다/);
+  assert.match(reports()[0].description, /원신\*\* 출석 완료/);
+});
+
+test("로그인 만료는 게임마다 되풀이하지 않고 한 번만 알리며, 기록에는 재시도 성공이 반영된다", async (ctx) => {
+  const expired = Object.fromEntries(HOYOLAB_IDS.map((id) => [`MOCK_${id.toUpperCase()}`, "expired"]));
+  const { reports } = setup(ctx, { ...expired, MOCK_ENDFIELD: "expired" });
+  const kv = fakeKv();
+  const env = { ...ENV, HISTORY: kv, SHOW_HISTORY: "on" };
+  await runScheduled(FIRST, env);
+
+  const { description } = reports()[0];
+  assert.equal(description.match(/실패:/g).length, 2);
+  assert.match(description, /SKPORT\*\* 실패: ACCOUNT_TOKEN이 만료/);
+  assert.match(description, /HoYoLAB\*\* 실패: HOYOLAB_COOKIE가 만료/);
+  assert.deepEqual(Object.values(await kv.get("history"))[0], { skport: false, hoyolab: false });
+
+  ctx.mock.method(globalThis, "fetch", fakeFetch(MINE));
+  await runScheduled(RETRY, env);
+  assert.deepEqual(Object.values(await kv.get("history"))[0], { endfield: true, genshin: true, petit: true });
+});
+
+test("수동 실행은 열쇠가 맞을 때만 처리하고 결과를 보여준다", async (ctx) => {
   const { requests, reports } = setup(ctx);
   const run = (key) => worker.fetch(new Request(`https://worker.test/run?key=${key}`), ENV);
 
@@ -123,10 +165,11 @@ test("HoYoLAB의 인증 만료·추가 인증은 한 실행에서 다시 시도�
   const { requests, logs, reports } = setup(ctx, { MOCK_GENSHIN: "expired", MOCK_PETIT: "captcha" });
   await runScheduled(FIRST);
 
-  const hoyolab = requests.filter((r) => r.url.includes("hoyolab.com"));
   // 원신: 상태 조회 1번. 쁘띠플래닛: 상태 조회 1번 + 출석 요청 1번.
-  assert.equal(hoyolab.length, 3);
-  assert.ok(hoyolab.every((r) => r.init.redirect === "manual"));
+  const sent = (id) => requests.filter((r) => r.init.headers?.["x-rpc-signgame"] === id);
+  assert.equal(sent("hk4e").length, 1);
+  assert.equal(sent("hyg").filter((r) => r.init.method === "POST").length, 1);
+  assert.ok(requests.filter((r) => r.url.includes("hoyolab.com")).every((r) => r.init.redirect === "manual"));
   assert.doesNotMatch(logs.join("\n") + reports()[0].description, /hoyolab-secret/);
 });
 
@@ -142,45 +185,36 @@ test("HoYoLAB의 예상 밖 오류 메시지는 로그와 알림에 남기지 �
   assert.doesNotMatch(logs.join("\n") + reports()[0].description, /hoyolab-secret/);
 });
 
-test("GAMES로 고른 게임만 출석하고, SKPORT 로그인은 한 번만 한다", async (ctx) => {
-  const { requests, reports } = setup(ctx);
-  await runScheduled(FIRST, { ...ENV, GAMES: "endfield, Arknights,starrail,zzz,honkai3rd" });
+test("모든 게임의 캐릭터가 있으면 모두 출석하고, SKPORT 로그인은 한 번만 한다", async (ctx) => {
+  const { requests, reports } = setup(ctx, ALL);
+  await runScheduled(FIRST);
 
-  const { description } = reports()[0];
-  assert.equal(description.match(/출석 완료/g).length, 5);
-  assert.doesNotMatch(description, /원신|쁘띠플래닛/);
+  assert.equal(reports()[0].description.match(/출석 완료/g).length, 7);
   assert.equal(requests.filter((r) => r.url.endsWith("/grant")).length, 1);
-});
-
-test("GAMES에 SKPORT 게임이 없으면 토큰 없이 동작하고, 모르는 이름은 실패로 알린다", async (ctx) => {
-  const { requests, reports } = setup(ctx);
-  await runScheduled(FIRST, { ...ENV, ACCOUNT_TOKEN: undefined, GAMES: "genshin,starail" });
-
-  assert.ok(requests.every((r) => !/skport|gryphline/.test(r.url)));
-  assert.match(reports()[0].description, /원신\*\* 출석 완료/);
-  assert.match(reports()[0].description, /모르는 게임 이름입니다 \(starail\)/);
+  assert.ok(requests.length <= 50, `외부 요청 ${requests.length}번`);
 });
 
 test("명일방주의 이미 출석 응답은 실패로 알리지 않는다", async (ctx) => {
   const { reports } = setup(ctx, { MOCK_ARKNIGHTS: "already" });
-  await runScheduled(FIRST, { ...ENV, GAMES: "arknights" });
+  await runScheduled(FIRST);
 
   assert.match(reports()[0].description, /명일방주\*\* 오늘은 이미 출석했습니다/);
 });
 
 test("명일방주는 받은 보상이 없는 성공 응답을 출석 완료로 알리지 않는다", async (ctx) => {
   const { reports } = setup(ctx, { MOCK_ARKNIGHTS: "no_award" });
-  await runScheduled(FIRST, { ...ENV, GAMES: "arknights" });
+  await runScheduled(FIRST);
 
   assert.match(reports()[0].description, /명일방주\*\* 실패: .*반영을 확인하지 못했습니다/);
 });
 
 const HOYOLAB_IDS = ["genshin", "starrail", "zzz", "honkai3rd", "petit"];
 const scenarios = (value) => Object.fromEntries(HOYOLAB_IDS.map((id) => [`MOCK_${id.toUpperCase()}`, value]));
+const myScenarios = (value) => ({ MOCK_GENSHIN: value, MOCK_PETIT: value });
 
 test("HoYoLAB은 받은 일반 보상과 특별 출석 보상을 함께 알린다", async (ctx) => {
-  const { requests, reports } = setup(ctx, scenarios("bonus"));
-  await runScheduled(FIRST, { ...ENV, GAMES: `endfield,arknights,${HOYOLAB_IDS}` });
+  const { requests, reports } = setup(ctx, { ...scenarios("bonus"), MOCK_ARKNIGHTS: "ok" });
+  await runScheduled(FIRST);
 
   const { description } = reports()[0];
   assert.match(description, /원신\*\* 출석 완료\n- mock reward 3 x1\n- 특별 출석 1일째 보상 x10000/);
@@ -189,7 +223,7 @@ test("HoYoLAB은 받은 일반 보상과 특별 출석 보상을 함께 알린�
 });
 
 test("특별 출석 일수가 늘지 않으면 특별 보상을 받았다고 알리지 않는다", async (ctx) => {
-  const { reports } = setup(ctx, scenarios("bonus_full"));
+  const { reports } = setup(ctx, myScenarios("bonus_full"));
   await runScheduled(FIRST);
 
   assert.match(reports()[0].description, /mock reward 3/);
@@ -197,7 +231,7 @@ test("특별 출석 일수가 늘지 않으면 특별 보상을 받았다고 알
 });
 
 test("보상 조회가 실패해도 성공한 출석은 성공이다", async (ctx) => {
-  const { reports } = setup(ctx, scenarios("no_rewards"));
+  const { reports } = setup(ctx, myScenarios("no_rewards"));
   await runScheduled(FIRST);
 
   assert.equal(reports()[0].description.match(/출석 완료/g).length, 3);
@@ -229,7 +263,7 @@ test("출석 기록은 날짜별로 재시도 결과까지 반영하고, 실행�
   assert.deepEqual(text.split("\n").slice(2), [
     "2026-12-10  ✅ 엔드필드  ✅ 원신  ✅ 쁘띠플래닛",
     "2026-12-09  기록 없음",
-    "2026-12-08  ✅ 엔드필드  ❌ 원신  ❌ 쁘띠플래닛",
+    "2026-12-08  ✅ 엔드필드  ❌ HoYoLAB",
   ]);
 });
 
@@ -245,4 +279,38 @@ test("출석 기록 저장이 실패해도 알림은 보내고, 켜지 않으면
   assert.equal(await kv.get("history"), null);
   const res = await worker.fetch(new Request("https://worker.test/history"), off);
   assert.equal(await res.text(), "auto-checkin 동작 중");
+});
+
+test("숨긴 게임은 출석하고 기록하되, 실패해도 Discord 알림에서 뺀다", async (ctx) => {
+  const { reports } = setup(ctx, { MOCK_ZZZ: "fail" });
+  const kv = fakeKv();
+  const env = { ...ENV, HIDE_GAMES: "ZZZ, petit\n", HISTORY: kv, SHOW_HISTORY: "on" };
+  await runScheduled(FIRST, env);
+
+  assert.match(reports()[0].description, /원신/);
+  assert.doesNotMatch(reports()[0].description, /젠레스|쁘띠플래닛|실패/);
+  assert.equal(reports()[0].title, "게임 출석 결과");
+  assert.deepEqual(Object.values(await kv.get("history"))[0], {
+    endfield: true,
+    genshin: true,
+    zzz: false,
+    petit: true,
+  });
+
+  await runScheduled(RETRY, env); // 숨긴 게임의 실패만 남으면 재시도는 알리지 않는다.
+  assert.equal(reports().length, 1);
+
+  const text = await (await worker.fetch(new Request("https://worker.test/run?key=k"), env)).text();
+  assert.match(text, /쁘띠플래닛/);
+});
+
+test("보여 줄 게임이 없으면 알림을 보내지 않고, 로그인 실패는 숨기지 않는다", async (ctx) => {
+  const { reports } = setup(ctx);
+  const env = { ...ENV, HIDE_GAMES: "endfield,genshin,petit" };
+  await runScheduled(FIRST, env);
+  assert.equal(reports().length, 0);
+
+  const expired = setup(ctx, { MOCK_ENDFIELD: "expired" });
+  await runScheduled(FIRST, env);
+  assert.match(expired.reports()[0].description, /SKPORT/);
 });

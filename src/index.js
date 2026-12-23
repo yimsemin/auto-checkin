@@ -1,5 +1,6 @@
 // 게임 일일 출석 Cloudflare Worker: SKPORT와 HoYoLAB의 게임. 게임마다 계정 하나(SKPORT는 그 계정의 모든 캐릭터).
-// - 출석할 게임: GAMES 시크릿(쉼표로 구분한 게임 이름)에 적은 것만
+// - 출석할 게임: 로그인 정보(ACCOUNT_TOKEN·HOYOLAB_COOKIE)를 등록한 곳의 모든 게임. 캐릭터가 없는 게임은 알리지 않는다
+// - 숨긴 게임(선택): HIDE_GAMES 시크릿에 적은 게임은 출석하되 Discord 알림에서만 뺀다
 // - 예약 실행(Cron): wrangler.toml의 [triggers]에 적힌 시각에 자동 출석
 // - 수동 실행: https://<워커 주소>/run?key=<RUN_KEY>
 // - 출석 기록(선택): SHOW_HISTORY 시크릿이 on이면 예약 실행 결과를 HISTORY(KV)에 남기고 /history로 보여 준다
@@ -18,20 +19,21 @@ const SENDER = {
   username: "출석냥이 (Check-in Cat)",
   avatar_url: "https://raw.githubusercontent.com/yimsemin/auto-checkin/main/assets/avatar.png",
 };
-const ALL_GAMES = [
-  ...SKPORT_GAMES.map((game) => ({ ...game, platform: "skport" })),
-  ...HOYOLAB_GAMES.map((game) => ({ ...game, platform: "hoyolab" })),
+const PLATFORMS = { skport: "SKPORT", hoyolab: "HoYoLAB" };
+// 계정에 그 게임의 캐릭터가 없다는 종류 코드. 하지 않는 게임이므로 알리지 않는다.
+const NO_CHARACTER = ["role_not_found", "no_character"];
+// 출석 기록에 표시할 이름. 게임을 특정할 수 없는 실패는 SKPORT·HoYoLAB 이름으로 남는다.
+const HISTORY_NAMES = [
+  ...SKPORT_GAMES,
+  ...HOYOLAB_GAMES,
+  ...Object.entries(PLATFORMS).map(([id, name]) => ({ id, name })),
 ];
 
 // 실패 알림의 이유 문구. 키는 오류 종류 코드(docs/error-codes.md)다.
 const ERROR_REASON = {
-  no_games: () => "출석할 게임을 고르지 않았습니다",
-  unknown_game: (detail) => `모르는 게임 이름입니다 (${detail})`,
-  no_tokens: () => "ACCOUNT_TOKEN 시크릿이 비어 있습니다",
   token_invalid: (detail) => `ACCOUNT_TOKEN이 만료되었거나 잘못되었습니다 (${detail})`,
   login_failed: (detail) => `SKPORT 로그인에 실패했습니다 (${detail})`,
   role_lookup_failed: (detail) => `캐릭터 조회에 실패했습니다 (${detail})`,
-  role_not_found: (_, name) => `이 계정에 연결된 ${name} 캐릭터를 찾지 못했습니다`,
   status_failed: (detail) => `출석 상태 조회에 실패했습니다 (${detail})`,
   claim_failed: (detail) => `출석에 실패했습니다 (${detail})`,
   claim_unverified: (detail) => `출석 요청은 성공으로 응답했지만 반영을 확인하지 못했습니다 (${detail})`,
@@ -40,48 +42,51 @@ const ERROR_REASON = {
 };
 
 const HOYOLAB_REASON = {
-  no_cookie: "HOYOLAB_COOKIE 시크릿이 비어 있습니다",
   auth_expired: "HOYOLAB_COOKIE가 만료되었거나 잘못되었습니다",
   verification_required: "추가 인증이 필요합니다. 공식 출석 페이지에서 직접 출석하세요",
-  no_character: "계정에서 게임 캐릭터를 찾지 못했습니다",
   request_failed: "HoYoLAB 요청이 실패했습니다",
   bad_response: "HoYoLAB 응답을 해석하지 못했습니다",
   claim_unverified: "출석 요청 후에도 출석이 반영되지 않았습니다",
   unknown: "예상하지 못한 오류가 발생했습니다",
 };
 
-// 사용자가 직접 해결할 수 있는 실패에 붙이는 안내. 따옴표 안은 README의 제목이다.
-const NEXT_STEP = {
-  no_games: "README의 '게임 고르기'를 따라 하는 게임을 등록하세요",
-  unknown_game: "README의 '게임 고르기'에 있는 이름으로 다시 등록하세요",
-  no_tokens: "README의 'SKPORT 토큰 넣기'를 따라 하세요",
-  token_invalid: "README의 'SKPORT 토큰 넣기'를 따라 다시 넣으세요",
-  no_cookie: "README의 'HoYoLAB 쿠키 넣기'를 따라 하세요",
-  auth_expired: "README의 'HoYoLAB 쿠키 넣기'를 따라 다시 넣으세요",
-  role_not_found: "하지 않는 게임이면 README의 '게임 고르기'를 따라 빼세요",
-  no_character: "하지 않는 게임이면 README의 '게임 고르기'를 따라 빼세요",
+// SKPORT·HoYoLAB에 공통인 설정 문제의 이유 문구.
+const COMMON_REASON = {
+  no_login: "로그인 정보가 없습니다 (ACCOUNT_TOKEN, HOYOLAB_COOKIE)",
+  no_characters: "등록한 계정에서 게임 캐릭터를 하나도 찾지 못했습니다",
 };
 
-/** 캐릭터마다 결과 하나. 한 캐릭터의 실패는 다른 캐릭터의 출석을 막지 않는다. */
-async function runSkport(game, token, session) {
-  const base = { game: game.id, name: game.name, platform: game.platform };
-  const failed = (e, name = game.name) => {
-    const known = e instanceof SkportError;
-    return {
-      ...base,
-      name,
-      status: "failed",
-      kind: known ? e.kind : "unknown",
-      detail: known ? e.detail : String(e?.message ?? e),
-    };
-  };
-  if (!token) return [failed(new SkportError("no_tokens"))];
+// 사용자가 직접 해결할 수 있는 실패에 붙이는 안내. 따옴표 안은 README의 제목이다.
+const NEXT_STEP = {
+  no_login: "README의 '로그인 정보 넣기'를 따라 하세요",
+  no_characters: "README의 '로그인 정보 넣기'를 따라 게임을 하는 계정의 값을 넣으세요",
+  token_invalid: "README의 'SKPORT 토큰 넣기'를 따라 다시 넣으세요",
+  auth_expired: "README의 'HoYoLAB 쿠키 넣기'를 따라 다시 넣으세요",
+};
 
+/** 게임을 특정할 수 없는 실패. 게임마다 되풀이하지 않고 SKPORT·HoYoLAB 이름으로 한 번만 알린다. */
+const platformFailure = (platform, kind, detail = "") => ({
+  game: platform,
+  name: PLATFORMS[platform],
+  platform,
+  status: "failed",
+  kind,
+  detail,
+});
+
+function skportError(e) {
+  const known = e instanceof SkportError;
+  return { kind: known ? e.kind : "unknown", detail: known ? e.detail : String(e?.message ?? e) };
+}
+
+/** 캐릭터마다 결과 하나. 한 캐릭터의 실패는 다른 캐릭터의 출석을 막지 않는다. */
+async function runSkportGame(game, session) {
+  const base = { game: game.id, name: game.name, platform: "skport" };
   let characters;
   try {
-    characters = game.characters(await session());
+    characters = game.characters(session);
   } catch (e) {
-    return [failed(e)];
+    return [{ ...base, status: "failed", ...skportError(e) }];
   }
   const results = [];
   for (const [index, character] of characters.entries()) {
@@ -91,18 +96,29 @@ async function runSkport(game, token, session) {
       const r = await character.checkIn();
       results.push({ ...base, name, status: r.status, rewards: r.rewards });
     } catch (e) {
-      results.push(failed(e, name));
+      results.push({ ...base, name, status: "failed", ...skportError(e) });
     }
   }
   return results;
 }
 
-async function runHoyolab(env, game) {
-  const base = { game: game.id, name: game.name, platform: game.platform };
-  if (!env.HOYOLAB_COOKIE) return { ...base, status: "failed", kind: "no_cookie", detail: "" };
+/** SKPORT 로그인은 한 번만 하고 SKPORT 게임들이 함께 쓴다. */
+async function runSkport(token) {
+  let session;
+  try {
+    session = await openSession(token);
+  } catch (e) {
+    const { kind, detail } = skportError(e);
+    return [platformFailure("skport", kind, detail)];
+  }
+  return (await Promise.all(SKPORT_GAMES.map((game) => runSkportGame(game, session)))).flat();
+}
+
+async function runHoyolabGame(game, cookie) {
+  const base = { game: game.id, name: game.name, platform: "hoyolab" };
   try {
     const send = (url, init) => fetch(url, init);
-    return { ...base, ...(await checkInHoyolab(send, game, env.HOYOLAB_COOKIE)) };
+    return { ...base, ...(await checkInHoyolab(send, game, cookie)) };
   } catch (e) {
     const known = e instanceof HoyolabError;
     // 알 수 없는 오류의 메시지에는 요청 헤더(쿠키)가 섞일 수 있어 종류 이름만 남긴다.
@@ -110,33 +126,35 @@ async function runHoyolab(env, game) {
   }
 }
 
+async function runHoyolab(cookie) {
+  const results = await Promise.all(HOYOLAB_GAMES.map((game) => runHoyolabGame(game, cookie)));
+  // 모든 게임이 같은 이유로 실패하면(쿠키 만료·접속 장애 등) 어떤 게임을 하는지 알 수 없어 한 번만 알린다.
+  const [first] = results;
+  const allFailed = results.every((r) => r.status === "failed" && r.kind === first.kind);
+  if (!allFailed || NO_CHARACTER.includes(first.kind)) return results;
+  return [platformFailure("hoyolab", first.kind, first.detail)];
+}
+
+/** 캐릭터가 없는 게임은 뺀다. 하나도 남지 않으면 다른 계정의 값일 수 있어 알린다. */
+function withCharacters(platform, results) {
+  const found = results.filter((r) => !NO_CHARACTER.includes(r.kind));
+  return found.length ? found : [platformFailure(platform, "no_characters")];
+}
+
 function log(results) {
   for (const r of results) console.log(`[${r.name}] ${r.status}${r.kind ? ` ${r.kind}: ${r.detail}` : ""}`);
 }
 
-/** GAMES 값에서 출석할 게임을 고른다. 비었거나 모르는 이름은 조용히 넘기지 않고 실패로 알린다. */
-function selectGames(raw) {
-  const wanted = [...new Set(String(raw ?? "").toLowerCase().split(/[,\s]+/).filter(Boolean))];
-  const problem = (kind, detail = "") => ({ name: "GAMES", status: "failed", kind, detail });
-  const problems = wanted.length
-    ? wanted.filter((id) => !ALL_GAMES.some((game) => game.id === id)).map((id) => problem("unknown_game", id.slice(0, 20)))
-    : [problem("no_games")];
-  return { games: ALL_GAMES.filter((game) => wanted.includes(game.id)), problems };
-}
-
-/** 게임마다 따로 처리하므로 한 게임의 실패는 다른 게임에 영향을 주지 않는다. */
+/** SKPORT와 HoYoLAB, 게임마다 따로 처리하므로 한쪽의 실패는 다른 쪽에 영향을 주지 않는다. */
 async function runAll(env) {
-  const { games, problems } = selectGames(env.GAMES);
   const token = parseToken(env.ACCOUNT_TOKEN);
-  // SKPORT 로그인은 한 번만 하고 SKPORT 게임들이 함께 쓴다.
-  let opened;
-  const session = () => (opened ??= openSession(token));
-  const results = (
-    await Promise.all(
-      games.map((game) => (game.platform === "skport" ? runSkport(game, token, session) : runHoyolab(env, game))),
-    )
-  ).flat();
-  results.push(...problems);
+  const cookie = env.HOYOLAB_COOKIE;
+  const runs = [];
+  if (token) runs.push(runSkport(token).then((r) => withCharacters("skport", r)));
+  if (cookie) runs.push(runHoyolab(cookie).then((r) => withCharacters("hoyolab", r)));
+  const results = runs.length
+    ? (await Promise.all(runs)).flat()
+    : [{ name: "설정", status: "failed", kind: "no_login", detail: "" }];
   log(results);
   return results;
 }
@@ -149,9 +167,10 @@ function describe(r) {
   if (r.status === "claimed") return withRewards(`✅ **${r.name}** 출석 완료`);
   if (r.status === "already") return withRewards(`☑️ **${r.name}** 오늘은 이미 출석했습니다`);
   const reason =
-    r.platform === "hoyolab"
+    COMMON_REASON[r.kind] ??
+    (r.platform === "hoyolab"
       ? `${HOYOLAB_REASON[r.kind]}${r.detail ? ` (${r.detail})` : ""}`
-      : ERROR_REASON[r.kind](r.detail, r.name);
+      : ERROR_REASON[r.kind](r.detail));
   const next = NEXT_STEP[r.kind];
   return `❌ **${r.name}** 실패: ${reason}${next ? `\n→ ${next}` : ""}`;
 }
@@ -164,8 +183,14 @@ function report(results) {
   return [...done, ...rest].join("\n\n");
 }
 
+/** Discord 알림에 넣을 결과. HIDE_GAMES의 게임은 뺀다. SKPORT·HoYoLAB 전체의 실패는 남는다. */
+function visible(env, results) {
+  const hidden = String(env.HIDE_GAMES ?? "").toLowerCase().split(/[,\s]+/);
+  return results.filter((r) => !hidden.includes(r.game));
+}
+
 async function notifyDiscord(env, results) {
-  if (!env.DISCORD_WEBHOOK) return;
+  if (!env.DISCORD_WEBHOOK || !results.length) return;
   const failed = results.some((r) => r.status === "failed");
   const claimed = results.some((r) => r.status === "claimed");
   const body = {
@@ -207,24 +232,25 @@ export default {
           // 기록 실패는 알림에 영향을 주지 않는다.
           await recordHistory(env.HISTORY, results, event.scheduledTime).catch((e) => console.log(`history failed: ${e?.name}`));
         }
-        const news = results.some((r) => r.status === "claimed" || r.status === "failed");
-        if (event.cron !== (env.RETRY_CRON || DEFAULT_RETRY_CRON) || news) await notifyDiscord(env, results);
+        const shown = visible(env, results);
+        const news = shown.some((r) => r.status === "claimed" || r.status === "failed");
+        if (event.cron !== (env.RETRY_CRON || DEFAULT_RETRY_CRON) || news) await notifyDiscord(env, shown);
       })(),
     );
   },
 
-  // 수동 실행: 결과를 화면에 보여주고, 알림도 항상 보낸다.
+  // 수동 실행: 모든 결과를 화면에 보여주고, 알림도 보낸다.
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/history" && historyOn(env)) {
-      return new Response(await historyText(env.HISTORY, ALL_GAMES), { headers: TEXT });
+      return new Response(await historyText(env.HISTORY, HISTORY_NAMES), { headers: TEXT });
     }
     if (url.pathname !== "/run" || !env.RUN_KEY) return new Response("auto-checkin 동작 중", { headers: TEXT });
     if (!keyMatches(url.searchParams.get("key"), env.RUN_KEY)) {
       return new Response("key가 맞지 않습니다", { status: 403, headers: TEXT });
     }
     const results = await runAll(env);
-    await notifyDiscord(env, results);
+    await notifyDiscord(env, visible(env, results));
     return new Response(report(results).replaceAll("**", ""), { headers: TEXT });
   },
 };

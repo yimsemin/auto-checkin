@@ -3,7 +3,7 @@
 **SKPORT·HoYoLAB의 일일 웹 출석**을 매일 새벽 대신 해주는 프로그램입니다.
 Cloudflare 서버에서 실행되므로 **처음 한 번만 설정하면 컴퓨터를 꺼둬도 됩니다.**
 
-[개발자 계정 출석 기록](https://auto-checkin.subproject.workers.dev/history) (엔드필드·원신·쁘띠플래닛)
+[개발자 계정 출석 기록](https://auto-checkin.subproject.workers.dev/history) (엔드필드·원신·젠레스 존 제로·쁘띠플래닛)
 
 ## 시작하기
 
@@ -17,15 +17,12 @@ https://github.com/yimsemin/auto-checkin 받아서 나도 자동 출석을 쓸 �
 
 ## 지원 게임
 
-| 게임 | `GAMES`에 적는 이름 | 필요한 로그인 정보 |
-|---|---|---|
-| 명일방주: 엔드필드 | `endfield` | SKPORT 토큰 |
-| 명일방주 | `arknights` | SKPORT 토큰 |
-| 원신 | `genshin` | HoYoLAB 쿠키 |
-| 붕괴: 스타레일 | `starrail` | HoYoLAB 쿠키 |
-| 젠레스 존 제로 | `zzz` | HoYoLAB 쿠키 |
-| 붕괴3rd | `honkai3rd` | HoYoLAB 쿠키 |
-| 쁘띠플래닛 | `petit` | HoYoLAB 쿠키 |
+| 게임 | 필요한 로그인 정보 |
+|---|---|
+| 명일방주: 엔드필드, 명일방주 | SKPORT 토큰 |
+| 원신, 붕괴: 스타레일, 젠레스 존 제로, 붕괴3rd, 쁘띠플래닛 | HoYoLAB 쿠키 |
+
+게임을 고를 필요는 없습니다. 로그인 정보를 넣은 쪽의 모든 게임을 확인하고, 캐릭터가 없는 게임은 알리지 않습니다.
 
 - ✅ 매일 **한국 시간 02:00** 자동 출석, **02:30**에 한 번 더 확인(첫 시도가 실패했을 때 재시도). 시각은 바꿀 수 있습니다
 - ✅ 한 게임이 실패해도 나머지는 계속 출석하고, 출석하지 않은 항목을 모아서 알림
@@ -45,7 +42,7 @@ https://github.com/yimsemin/auto-checkin 받아서 나도 자동 출석을 쓸 �
 
 ## 로그인 정보 넣기
 
-고른 게임에 필요한 것만 넣습니다. 둘 다 **이 프로젝트 폴더에서 연 터미널**에서 명령을 먼저 실행하고, 브라우저에서 값을 복사한 뒤 `Enter`를 누르는 순서입니다. 필요한 값만 등록하고 클립보드를 비웁니다. Windows 클립보드 기록(`Win`+`V`)을 켜 두었다면 거기서도 지우세요.
+하는 게임에 필요한 것만 넣습니다. 둘 다 **이 프로젝트 폴더에서 연 터미널**에서 명령을 먼저 실행하고, 브라우저에서 값을 복사한 뒤 `Enter`를 누르는 순서입니다. 필요한 값만 등록하고 클립보드를 비웁니다. Windows 클립보드 기록(`Win`+`V`)을 켜 두었다면 거기서도 지우세요.
 
 ### SKPORT 토큰 넣기
 
@@ -87,12 +84,22 @@ npx wrangler secret put DISCORD_WEBHOOK
 ```
 
 
-## 게임 고르기
+## 알림에서 게임 숨기기
 
-에이전트에게 "게임 목록 바꿔 줘"라고 하거나, 아래 명령에 [지원 게임](#지원-게임)의 이름을 쉼표로 이어 **전부** 적습니다(예: `endfield,genshin`).
+숨긴 게임은 출석과 출석 기록은 그대로이고, Discord 알림에서만 빠집니다(실패 포함). 아래 명령에 숨길 이름을 쉼표로 이어 **전부** 적습니다(예: `zzz,petit`).
 
 ```powershell
-npx wrangler secret put GAMES
+npx wrangler secret put HIDE_GAMES
+```
+
+이름: `endfield`(엔드필드), `arknights`(명일방주), `genshin`(원신), `starrail`(붕괴: 스타레일), `zzz`(젠레스 존 제로), `honkai3rd`(붕괴3rd), `petit`(쁘띠플래닛). 모두 다시 보려면 `npx wrangler secret delete HIDE_GAMES`.
+
+## 지금 출석해서 확인하기
+
+`.env.example`을 `.env`로 복사해 `WORKER_URL`(Worker 주소)과 `RUN_KEY`를 적어 두면, 아래 명령으로 배포된 Worker를 바로 실행해 결과를 볼 수 있습니다. 실제로 출석하고 Discord 알림도 옵니다.
+
+```powershell
+npm run check
 ```
 
 ## 나중에 바꾸고 싶을 때
@@ -101,6 +108,8 @@ npx wrangler secret put GAMES
 
 - "토큰(또는 쿠키) 다시 넣어 줘": `만료되었거나 잘못되었습니다` 알림이 왔을 때
 - "지금 출석해서 확인해 줘"
+- "HoYoLAB(또는 SKPORT) 출석은 그만해 줘"
+- "젠레스 존 제로는 알림에서 숨겨 줘"
 - "출석 시각을 바꿔 줘"
 - "출석 기록을 켜 줘": 날짜별 성공 여부를 `https://<Worker 주소>/history`에 보여 줍니다. (공개주소)
 - "최신 버전으로 다시 배포해 줘": 다른 컴퓨터에서도 같은 Cloudflare 계정이면 설정이 남아 있습니다
