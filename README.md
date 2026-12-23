@@ -94,6 +94,14 @@ npx wrangler secret put HIDE_GAMES
 
 이름: `endfield`(엔드필드), `arknights`(명일방주), `genshin`(원신), `starrail`(붕괴: 스타레일), `zzz`(젠레스 존 제로), `honkai3rd`(붕괴3rd), `petit`(쁘띠플래닛). 모두 다시 보려면 `npx wrangler secret delete HIDE_GAMES`.
 
+## 지금 출석해서 확인하기
+
+`.env.example`을 `.env`로 복사해 `WORKER_URL`(Worker 주소)과 `RUN_KEY`를 적어 두면, 아래 명령으로 배포된 Worker를 바로 실행해 결과를 볼 수 있습니다. 실제로 출석하고 Discord 알림도 옵니다.
+
+```powershell
+npm run check
+```
+
 ## 나중에 바꾸고 싶을 때
 
 이 폴더를 에이전트로 열고 말하면 됩니다.

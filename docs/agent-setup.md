@@ -58,6 +58,10 @@ node -e "process.stdout.write(require('crypto').randomBytes(24).toString('hex'))
 - 알림의 `→` 줄에 적힌 README 제목을 따른다(토큰, 쿠키 문제).
 - `동작 중`만 보임: 주소의 `/run?key=` 부분이 빠졌거나 `RUN_KEY`가 등록되지 않았다.
 
+## 지금 출석해서 확인할 때
+
+사용자가 확인을 **명시적으로 요청한 때에만** `npm run check`를 실행한다. 실제로 출석하고 Discord 알림이 간다. `.env`의 `WORKER_URL`·`RUN_KEY`는 스크립트가 읽으므로 에이전트는 `.env`를 열지 않는다. 값이 없다고 나오면 사용자에게 직접 적게 한다.
+
 ## 설정을 바꿀 때
 
 - **게임**: 따로 고르지 않는다. 한쪽 출석을 그만두려면 `npx wrangler secret delete ACCOUNT_TOKEN`(SKPORT) 또는 `npx wrangler secret delete HOYOLAB_COOKIE`(HoYoLAB).

@@ -14,11 +14,12 @@
 ## 실행과 검증
 
 - 설치: `npm install` (Node 버전은 `.node-version`), `wrangler.toml`이 없으면 `wrangler.sample.toml`을 복사
-- 테스트: `npm test` (서명·토큰 파싱·오류 문구·예약 실행·알림·출석 기록·로그인 정보 등록)
+- 테스트: `npm test` (서명·토큰 파싱·오류 문구·예약 실행·알림·출석 기록·로그인 정보 등록·배포 확인 명령)
 - 로컬 실행: `.env.example`을 `.env`로 복사해 값을 넣고 `npm run dev` → `http://127.0.0.1:8787/run?key=<RUN_KEY>`(수동 실행) 또는 `http://127.0.0.1:8787/__scheduled?cron=0+17+*+*+*`(예약 실행 흉내)
 - 가짜 응답 실행(실계정 불필요): `npx wrangler dev dev/mock-worker.js --test-scheduled`
 - 배포 번들 확인: `npx wrangler deploy --dry-run`
 - 배포: `npx wrangler deploy` (사용자의 `wrangler login` 필요). 실제 출석 확인은 배포 후 `/run?key=`로만 할 수 있다.
+- 배포된 Worker 확인: `npm run check` (`/run`을 불러 결과를 출력. 실제 출석과 Discord 알림이 일어난다). 에이전트는 **사용자가 명시적으로 요청한 때에만** 실행한다. 코드 변경 검증이나 배포 뒤 확인이라는 이유로 알아서 실행하지 않는다.
 
 ## 작업 방식
 
@@ -31,9 +32,9 @@
 - HoYoLAB의 하루는 KST 01:00에 바뀐다(원신 공식 출석 페이지 기준). 예약 실행은 그 뒤에 둔다. 출석 요청에는 서버 지정이 없어 게임마다 한 번만 보낸다.
 - `wrangler.toml`은 계정별 값(KV ID)이 적히는 개인 설정이라 커밋하지 않는다. 모두에게 적용할 설정 변경은 `wrangler.sample.toml`에 한다.
 - 출석 기록(`/history`)은 원하는 사용자 누구나 켤 수 있는 선택 기능이다. 켜기·끄기는 `SHOW_HISTORY` 시크릿으로 정하고, `HISTORY` KV 바인딩은 `wrangler.sample.toml`에 항상 둔다.
-- 예약 실행은 Cron을 임시로 바꿔 확인하지 않는다(반영에 최대 15분이 걸린다). `/run`이나 가짜 응답 실행으로 확인한다.
+- 예약 실행은 Cron을 임시로 바꿔 확인하지 않는다(반영에 최대 15분이 걸린다). 가짜 응답 실행으로 확인하고, 실계정 확인은 위의 `npm run check` 규칙을 따른다.
 - 배포는 예약 실행(Cron)이 필요해 Cloudflare Workers를 쓰며 `npx wrangler deploy`로 직접 한다. GitHub 푸시는 배포를 일으키지 않는다.
-- `ACCOUNT_TOKEN`·`HOYOLAB_COOKIE`·`DISCORD_WEBHOOK`·`RUN_KEY`은 Cloudflare 시크릿에만 둔다. 에이전트는 이 값을 입력·출력하지 않으며 사용자에게 등록 명령(토큰·쿠키는 `node scripts/set-login.js`, 나머지는 `npx wrangler secret put`)을 안내한다.
+- `ACCOUNT_TOKEN`·`HOYOLAB_COOKIE`·`DISCORD_WEBHOOK`·`RUN_KEY`은 Cloudflare 시크릿에만 둔다. 예외로 `RUN_KEY`는 `npm run check`가 쓰도록 `.env`에도 둘 수 있다. 에이전트는 `.env`를 열지 않고, 이 값들을 입력·출력하지 않으며 사용자에게 등록 명령(토큰·쿠키는 `node scripts/set-login.js`, 나머지는 `npx wrangler secret put`)을 안내한다.
 
 <!-- ysm-baseline:start rev=3062316474 -->
 ## 공통 작업 규칙
